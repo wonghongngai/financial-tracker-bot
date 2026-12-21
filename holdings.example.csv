@@ -1,0 +1,8 @@
+ticker,name,shares,avg_cost,currency,broker,sector
+D05.SI,DBS Group Holdings,200,34.50,,Webull,Singapore banks
+D05.SI,DBS Group Holdings,100,38.20,SGD,Moomoo,Singapore banks
+O39.SI,Oversea-Chinese Banking Corporation,300,13.10,,Webull,Singapore banks
+Z74.SI,Singapore Telecommunications,1000,2.85,,Webull,Singapore telecoms
+C38U.SI,CapitaLand Integrated Commercial Trust,1500,2.05,,Moomoo,S-REITs
+ES3.SI,SPDR Straits Times Index ETF,500,3.40,,Webull,Singapore equities
+AAPL,Apple Inc,10,175.00,,Webull,US technology
