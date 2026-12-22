@@ -1,0 +1,69 @@
+import logging
+import time
+
+import yfinance as yf
+
+log = logging.getLogger(__name__)
+
+Row = tuple[str, str, float]
+
+
+def symbols_needed(positions: list[tuple[str, str]]) -> list[str]:
+    stocks = {t for t, _ in positions}
+    fx = {f"{c}SGD=X" for _, c in positions if c != "SGD"}
+    return sorted(stocks | fx)
+
+
+def fetch_one(symbol: str, attempts: int = 3, pause: float = 1.0) -> list[Row] | None:
+    for i in range(attempts):
+        try:
+            df = yf.Ticker(symbol).history(period="10d", auto_adjust=False)
+            if not df.empty:
+                return [
+                    (symbol, d.strftime("%Y-%m-%d"), round(float(c), 4))
+                    for d, c in df["Close"].dropna().items()
+                ]
+            log.warning("%s: empty result (attempt %d)", symbol, i + 1)
+        except Exception as e:
+            log.warning("%s: %s (attempt %d)", symbol, e, i + 1)
+        if i < attempts - 1:
+            time.sleep(pause * 2**i)
+    return None
+
+
+def fetch_closes(symbols: list[str]) -> tuple[list[Row], list[str]]:
+    rows: list[Row] = []
+    failed: list[str] = []
+    for s in symbols:
+        got = fetch_one(s)
+        if got is None:
+            failed.append(s)
+        else:
+            rows.extend(got)
+    return rows, failed
+
+
+def save_prices(conn, rows: list[Row]) -> None:
+    with conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO prices (ticker, date, close) VALUES (?, ?, ?)", rows
+        )
+
+
+def refresh(conn) -> list[str]:
+    positions = [
+        (r["ticker"], r["currency"])
+        for r in conn.execute("SELECT DISTINCT ticker, currency FROM holdings")
+    ]
+    rows, failed = fetch_closes(symbols_needed(positions))
+    save_prices(conn, rows)
+    return failed
+
+
+def latest_closes(conn) -> dict[str, tuple[float, float | None]]:
+    seen: dict[str, list[float]] = {}
+    for r in conn.execute(
+        "SELECT ticker, close FROM prices ORDER BY ticker, date DESC"
+    ):
+        seen.setdefault(r["ticker"], []).append(r["close"])
+    return {t: (c[0], c[1] if len(c) > 1 else None) for t, c in seen.items()}

@@ -86,6 +86,13 @@ def parse_holdings(text: str) -> tuple[list[Holding], list[str]]:
     return holdings, errors
 
 
+def load_holdings(conn) -> list[Holding]:
+    query = (
+        "SELECT ticker, name, shares, avg_cost, currency, broker, sector FROM holdings"
+    )
+    return [Holding(**dict(r)) for r in conn.execute(query)]
+
+
 def upsert_holdings(conn, holdings: list[Holding], replace: bool = False) -> None:
     """Insert or update holdings keyed on (ticker, broker).
 
