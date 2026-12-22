@@ -1,3 +1,5 @@
+"""Positions, P&L in SGD and allocation. Pure functions: no database, no network."""
+
 from dataclasses import dataclass
 
 from .holdings import Holding
@@ -7,6 +9,8 @@ Closes = dict[str, tuple[float, float | None]]
 
 @dataclass(frozen=True)
 class Position:
+    """One ticker across all brokers. SGD fields are None when a price or FX rate is missing."""
+
     ticker: str
     name: str
     sector: str
@@ -21,6 +25,7 @@ class Position:
 
 
 def build_positions(holdings: list[Holding], closes: Closes) -> list[Position]:
+    """Aggregate holdings by ticker and value them at the latest close and FX rate."""
     grouped: dict[str, list[Holding]] = {}
     for h in holdings:
         grouped.setdefault(h.ticker, []).append(h)
@@ -67,6 +72,7 @@ def build_positions(holdings: list[Holding], closes: Closes) -> list[Position]:
 
 
 def totals(positions: list[Position]) -> dict:
+    """Portfolio totals over priced positions; unpriced tickers are listed in `missing`."""
     priced = [p for p in positions if p.value_sgd is not None]
     value = sum(p.value_sgd or 0 for p in priced)
     pnl = sum(p.pnl_sgd or 0 for p in priced)
@@ -80,6 +86,7 @@ def totals(positions: list[Position]) -> dict:
 
 
 def weights(positions: list[Position], key: str = "ticker") -> dict[str, float]:
+    """Share of total value grouped by a Position field, e.g. "ticker" or "sector"."""
     total = totals(positions)["value_sgd"]
     out: dict[str, float] = {}
     for p in positions:

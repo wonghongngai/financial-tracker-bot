@@ -87,6 +87,7 @@ def parse_holdings(text: str) -> tuple[list[Holding], list[str]]:
 
 
 def load_holdings(conn) -> list[Holding]:
+    """Read every holding (one per ticker per broker) from the database."""
     query = (
         "SELECT ticker, name, shares, avg_cost, currency, broker, sector FROM holdings"
     )

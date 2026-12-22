@@ -1,3 +1,5 @@
+"""Fetch daily closes (stocks and FX pairs) from Yahoo via yfinance and store them."""
+
 import logging
 import time
 
@@ -9,12 +11,14 @@ Row = tuple[str, str, float]
 
 
 def symbols_needed(positions: list[tuple[str, str]]) -> list[str]:
+    """From (ticker, currency) pairs, return every symbol to fetch: stocks plus FX pairs to SGD."""
     stocks = {t for t, _ in positions}
     fx = {f"{c}SGD=X" for _, c in positions if c != "SGD"}
     return sorted(stocks | fx)
 
 
 def fetch_one(symbol: str, attempts: int = 3, pause: float = 1.0) -> list[Row] | None:
+    """Last ~10 days of closes for one symbol, or None if every attempt failed or came back empty."""
     for i in range(attempts):
         try:
             df = yf.Ticker(symbol).history(period="10d", auto_adjust=False)
@@ -32,6 +36,7 @@ def fetch_one(symbol: str, attempts: int = 3, pause: float = 1.0) -> list[Row] |
 
 
 def fetch_closes(symbols: list[str]) -> tuple[list[Row], list[str]]:
+    """Fetch every symbol; return (all rows, symbols that failed)."""
     rows: list[Row] = []
     failed: list[str] = []
     for s in symbols:
@@ -44,6 +49,7 @@ def fetch_closes(symbols: list[str]) -> tuple[list[Row], list[str]]:
 
 
 def save_prices(conn, rows: list[Row]) -> None:
+    """Upsert closes; re-running the same day overwrites instead of duplicating."""
     with conn:
         conn.executemany(
             "INSERT OR REPLACE INTO prices (ticker, date, close) VALUES (?, ?, ?)", rows
@@ -51,6 +57,7 @@ def save_prices(conn, rows: list[Row]) -> None:
 
 
 def refresh(conn) -> list[str]:
+    """Fetch and store prices for everything held. Returns the symbols that failed."""
     positions = [
         (r["ticker"], r["currency"])
         for r in conn.execute("SELECT DISTINCT ticker, currency FROM holdings")
@@ -61,6 +68,7 @@ def refresh(conn) -> list[str]:
 
 
 def latest_closes(conn) -> dict[str, tuple[float, float | None]]:
+    """For each stored symbol, return (last close, previous close or None)."""
     seen: dict[str, list[float]] = {}
     for r in conn.execute(
         "SELECT ticker, close FROM prices ORDER BY ticker, date DESC"
