@@ -1,0 +1,7 @@
+feedparser  # RSS feeds (news)
+pandas  # dashboard charts
+pytest  # tests
+requests  # HTTP (Finnhub spike)
+streamlit  # dashboard
+tzdata  # time zones on Windows
+yfinance  # prices and FX

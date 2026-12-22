@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .db import connect, init_db
-from .holdings import load_holdings, parse_holdings, upsert_holdings
+from .holdings import import_holdings, load_holdings
 from .portfolio import build_positions, totals
 from .prices import latest_closes, refresh
 
@@ -14,17 +14,16 @@ from .prices import latest_closes, refresh
 def import_csv(conn, path: str, replace: bool) -> int:
     """Import a holdings CSV. Any bad row means nothing is imported."""
     try:
-        text = Path(path).read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError) as e:
+        data = Path(path).read_bytes()
+    except OSError as e:
         print(f"Cannot read {path}: {e}", file=sys.stderr)
         return 1
-    holdings, errors = parse_holdings(text)
-    if errors or not holdings:
-        print("\n".join(errors or ["no holdings in file"]), file=sys.stderr)
+    count, errors = import_holdings(conn, data, replace)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
         print("Nothing imported.", file=sys.stderr)
         return 1
-    upsert_holdings(conn, holdings, replace)
-    print(f"Imported {len(holdings)} holdings.")
+    print(f"Imported {count} holdings.")
     return 0
 
 

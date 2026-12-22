@@ -110,3 +110,16 @@ def upsert_holdings(conn, holdings: list[Holding], replace: bool = False) -> Non
                  currency=excluded.currency, sector=excluded.sector""",
             [asdict(h) for h in holdings],
         )
+
+
+def import_holdings(conn, data: bytes, replace: bool = False) -> tuple[int, list[str]]:
+    """Import CSV bytes, all or nothing. Returns (rows imported, errors)."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return 0, ["file is not UTF-8 text"]
+    holdings, errors = parse_holdings(text)
+    if errors or not holdings:
+        return 0, errors or ["no holdings in file"]
+    upsert_holdings(conn, holdings, replace)
+    return len(holdings), []
