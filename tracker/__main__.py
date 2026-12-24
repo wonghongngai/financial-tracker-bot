@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .db import connect, init_db
+from .news.pipeline import recent, update
 from .holdings import import_holdings, load_holdings
 from .portfolio import build_positions, totals
 from .prices import latest_closes, refresh
@@ -65,6 +66,24 @@ def show(conn) -> int:
     return 0
 
 
+def news(conn, ticker: str | None) -> int:
+    count, failed = update(conn)
+    print(f"{count} new articles.")
+    if failed:
+        print(f"Failed: {', '.join(failed)}", file=sys.stderr)
+    sectors = {h.ticker: h.sector for h in load_holdings(conn)}
+    wanted = [ticker.upper()] if ticker else list(sectors)
+    for t in wanted:
+        if t not in sectors:
+            print(f"{t} is not in your holdings.", file=sys.stderr)
+            return 1
+        print(f"\n{t}")
+        for a in recent(conn, t, sectors[t], limit=5):
+            tag = "" if a["company"] else "[sector] "
+            print(f"  {a['published_at'][:10]} {tag}{a['title']} ({a['source']})")
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and run one command; returns the exit code."""
     parser = argparse.ArgumentParser(prog="tracker")
@@ -76,8 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub.add_parser("prices", help="fetch latest prices and FX")
     sub.add_parser("show", help="show positions and totals")
+    sub.add_parser("news", help="fetch and show news").add_argument("ticker", nargs="?")
     args = parser.parse_args(argv)
-    
+
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     conn = connect()
     init_db(conn)
@@ -85,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         return import_csv(conn, args.file, args.replace)
     if args.command == "prices":
         return update_prices(conn)
+    if args.command == "news":
+        return news(conn, args.ticker)
     return show(conn)
 
 

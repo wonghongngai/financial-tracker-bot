@@ -1,8 +1,11 @@
 """Streamlit dashboard: streamlit run dashboard.py."""
 
+from datetime import datetime
 import pandas as pd
 import streamlit as st
 
+from tracker.config import TZ
+from tracker.news.pipeline import recent, update
 from tracker.db import connect, init_db
 from tracker.holdings import import_holdings, load_holdings
 from tracker.portfolio import build_positions, totals, weights
@@ -25,6 +28,13 @@ def sidebar(conn) -> None:
             else:
                 st.success("Prices updated.")
 
+        if st.button("Refresh news"):
+            with st.spinner("Fetching news..."):
+                count, failed = update(conn)
+            st.success(f"{count} new articles.")
+            if failed:
+                st.warning(f"Failed: {', '.join(failed)}")
+
         file = st.file_uploader("Holdings CSV", type="csv")
         replace = st.checkbox("Replace all existing holdings")
         if st.button("Import", disabled=file is None) and file:
@@ -34,6 +44,35 @@ def sidebar(conn) -> None:
                 st.code("\n".join(errors))
             else:
                 st.success(f"Imported {count} holdings.")
+
+
+def news_section(conn, positions) -> None:
+    st.subheader("Recent news")
+    for p in positions:
+        articles = recent(conn, p.ticker, p.sector)
+        with st.expander(f"{p.ticker} · {p.name} ({len(articles)})"):
+            if not articles:
+                st.write("No recent news.")
+                continue
+            rows = [
+                {
+                    "When (SGT)": datetime.fromisoformat(a["published_at"])
+                    .astimezone(TZ)
+                    .strftime("%d %b %H:%M"),
+                    "Headline": a["title"],
+                    "About": "company" if a["company"] else "sector",
+                    "Source": a["source"],
+                    "Link": a["url"],
+                }
+                for a in articles
+            ]
+            st.dataframe(
+                rows,
+                hide_index=True,
+                column_config={
+                    "Link": st.column_config.LinkColumn(display_text="open")
+                },
+            )
 
 
 def main() -> None:
@@ -114,8 +153,10 @@ def main() -> None:
                 "Day SGD": t["day_change_sgd"],
             }
         )
-        st.dataframe(
-            brokers, hide_index=True, column_config={k: two_dp for k in numeric}
-        )
-        
+    st.dataframe(
+        brokers, hide_index=True, column_config={k: two_dp for k in numeric}
+    )
+    news_section(conn, positions)
+
+
 main()

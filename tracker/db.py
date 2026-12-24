@@ -23,6 +23,17 @@ CREATE TABLE IF NOT EXISTS prices (
     close  REAL NOT NULL,
     PRIMARY KEY (ticker, date)
 );
+CREATE TABLE IF NOT EXISTS news (
+    id           INTEGER PRIMARY KEY,
+    url          TEXT NOT NULL UNIQUE,
+    title        TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    published_at TEXT NOT NULL,
+    tickers      TEXT NOT NULL,
+    sector       TEXT NOT NULL,
+    summary      TEXT NOT NULL,
+    fetched_at   TEXT NOT NULL
+);
 """
 
 
