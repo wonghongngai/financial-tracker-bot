@@ -1,10 +1,13 @@
 """Tests for the Telegram bot: formatting, splitting, owner-only access and news lookup. Nothing reaches Telegram."""
 
+import asyncio
 from datetime import datetime
+from types import SimpleNamespace
 
 from telegram import Chat, Message, Update
+from telegram.ext import CommandHandler
 
-from tracker.bot import build_app, colour_signed, news_text, split, to_html
+from tracker.bot import _set_menu, build_app, colour_signed, news_text, sgt_date, split, to_html
 from tracker.db import connect, init_db
 from tracker.holdings import Holding, upsert_holdings
 
@@ -45,10 +48,43 @@ def make_update(chat_id: int) -> Update:
 def test_only_owner_passes_every_command():
     app = build_app("123456:TESTTOKEN", 42)
     handlers = [h for group in app.handlers.values() for h in group]
-    assert len(handlers) == 4
+    assert len(handlers) == 7  # five menu commands, /start, and the unknown-command catch-all
     for h in handlers:
+        if not isinstance(h, CommandHandler):
+            continue  # the catch-all needs a real command entity to match, so it is checked in Telegram
         assert h.filters.check_update(make_update(42))
         assert not h.filters.check_update(make_update(7))
+
+
+def test_menu_lists_every_command_and_is_sent_to_telegram():
+    app = build_app("123456:TESTTOKEN", 42)
+    names = [name for name, _ in app.bot_data["menu"]]
+    handler_names = [next(iter(h.commands)) for group in app.handlers.values() for h in group if isinstance(h, CommandHandler)]
+    assert names == [n for n in handler_names if n != "start"]
+    sent = []
+
+    async def set_my_commands(menu):
+        sent.append(menu)
+
+    fake = SimpleNamespace(bot=SimpleNamespace(set_my_commands=set_my_commands), bot_data=app.bot_data)
+    asyncio.run(_set_menu(fake))
+    assert sent == [app.bot_data["menu"]]
+
+
+def test_news_shows_singapore_date_and_linked_escaped_title():
+    conn = connect(":memory:")
+    init_db(conn)
+    upsert_holdings(conn, [Holding("D05.SI", "DBS Group", 10, 20, "SGD", "Webull", "Singapore banks")])
+    conn.execute(
+        "INSERT INTO news (url, title, source, published_at, tickers, sector, summary, fetched_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ("https://x.test/a?b=1&c=2", "DBS & OCBC <b>", "Biz Times", "2026-12-25T16:30:00Z",
+         "D05.SI", "Singapore banks", "s", "2026-12-25T16:30:00Z"),
+    )
+    assert sgt_date("2026-12-25T16:30:00Z") == "26 Dec"  # 00:30 next day in Singapore
+    text = news_text(conn, "D05.SI")
+    assert '<a href="https://x.test/a?b=1&amp;c=2">DBS &amp; OCBC &lt;b&gt;</a>' in text
+    assert "26 Dec" in text and "(Biz Times)" in text
 
 
 def test_news_lists_a_ticker_once_even_with_two_brokers():
@@ -59,5 +95,5 @@ def test_news_lists_a_ticker_once_even_with_two_brokers():
         Holding("D05.SI", "DBS Group", 5, 21, "SGD", "POEMS", "Singapore banks"),
     ])
     text = news_text(conn, "d05.si")
-    assert text.count("D05.SI DBS Group") == 1
+    assert text.count("<b>D05.SI</b> DBS Group") == 1
     assert news_text(conn, "nope") == "NOPE is not in your holdings."

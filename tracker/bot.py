@@ -7,17 +7,18 @@ import os
 import re
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 
 from telegram import Bot, LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import InvalidToken
-from telegram.ext import Application, CommandHandler, ContextTypes, filters
+from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
-from .config import load_env
+from .config import TZ, load_env
 from .db import connect, init_db
 from .holdings import load_holdings
-from .news.pipeline import recent
-from .portfolio import build_positions, totals
+from .news.pipeline import STAMP, recent
+from .portfolio import build_positions, totals, weights
 from .prices import latest_closes, refresh
 
 LIMIT = 4096
@@ -89,15 +90,20 @@ def portfolio_text(conn) -> str:
     if not positions:
         return "No holdings. Import a CSV first."
     t = totals(positions)
+    share = weights(positions)
     lines = [
         f"Value S${t['value_sgd']:,.0f} | P&L {t['pnl_sgd']:+,.0f} | day {t['day_change_sgd']:+,.0f}"
     ]
-    for p in positions:
+    # Largest holding first; unpriced ones last
+    for p in sorted(positions, key=lambda p: -(p.value_sgd or 0)):
+        lines.append(f"{p.ticker} {p.name}")
         if p.value_sgd is None:
-            lines.append(f"{p.ticker}: no price")
+            lines.append("  no price")
             continue
         pct = "" if p.pnl_pct is None else f" ({p.pnl_pct:+.1%})"
-        lines.append(f"{p.ticker}: S${p.value_sgd:,.0f}, P&L {p.pnl_sgd:+,.0f}{pct}")
+        lines.append(
+            f"  S${p.value_sgd:,.0f} ({share[p.ticker]:.1%}), P&L {p.pnl_sgd:+,.0f}{pct}"
+        )
     return "\n".join(lines)
 
 
@@ -108,10 +114,17 @@ def latest_brief(conn) -> str:
     return row["content_md"] if row else "No brief yet"
 
 
+def sgt_date(stamp: str) -> str:
+    """Stored UTC timestamp to a short date in Singapore time, e.g. '26 Dec'."""
+    utc = datetime.strptime(stamp, STAMP).replace(tzinfo=UTC)
+    return utc.astimezone(TZ).strftime("%d %b")
+
+
 def news_text(conn, query: str) -> str:
+    """HTML: one line per article, the title linked to its page."""
     query = query.strip().upper()
     if not query:
-        return "Usage: /news <ticker or name>"
+        return "Usage: /news &lt;ticker or name&gt;"
     by_ticker = {h.ticker: h for h in load_holdings(conn)}
     matches = [
         h
@@ -119,13 +132,15 @@ def news_text(conn, query: str) -> str:
         if query == h.ticker.upper() or query in h.name.upper()
     ]
     if not matches:
-        return f"{query} is not in your holdings."
+        return f"{html.escape(query)} is not in your holdings."
     out = []
     for h in matches:
-        out.append(f"{h.ticker} {h.name}")
+        out.append(f"<b>{h.ticker}</b> {html.escape(h.name)}")
         articles = recent(conn, h.ticker, h.sector, limit=5)
         out += [
-            f"  {a['published_at'][:10]} {a['title']} ({a['source']})\n  {a['url']}"
+            f"  {sgt_date(a['published_at'])} "
+            f"<a href=\"{html.escape(a['url'])}\">{html.escape(a['title'])}</a> "
+            f"({html.escape(a['source'])})"
             for a in articles
         ]
         if not articles:
@@ -135,7 +150,14 @@ def news_text(conn, query: str) -> str:
 
 def refresh_text(conn) -> str:
     failed = refresh(conn)
-    return f"Failed: {', '.join(failed)}" if failed else "Prices updated."
+    when = datetime.now(TZ).strftime("%H:%M SGT")
+    if failed:
+        return f"Failed: {', '.join(failed)} (checked {when})"
+    return f"Prices updated at {when}."
+
+
+async def unknown_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _send(update, "Unknown command. Try /help.")
 
 
 async def _send(update: Update, text: str, parse_mode: str | None = None) -> None:
@@ -156,11 +178,21 @@ async def brief_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def news_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _send(update, await asyncio.to_thread(_db, news_text, " ".join(context.args)))
+    text = await asyncio.to_thread(_db, news_text, " ".join(context.args))
+    await _send(update, text, ParseMode.HTML)
 
 
 async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _send(update, await asyncio.to_thread(_db, refresh_text))
+    # Price fetches can take several seconds, so show progress and then replace it with the result.
+    progress = await update.effective_message.reply_text("Fetching prices…")
+    await progress.edit_text(await asyncio.to_thread(_db, refresh_text))
+
+
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Replies to /help and /start with the command list."""
+    lines = ["Private portfolio bot. Commands:"]
+    lines += [f"/{name} - {text}" for name, text in context.bot_data["menu"]]
+    await _send(update, "\n".join(lines))
 
 
 async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -172,18 +204,28 @@ async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def build_app(token: str, owner: int) -> Application:
-    app = Application.builder().token(token).build()
+    app = Application.builder().token(token).post_init(_set_menu).build()
     only_owner = filters.Chat(chat_id=owner)
     commands = {
-        "portfolio": portfolio_cmd,
-        "brief": brief_cmd,
-        "news": news_cmd,
-        "refresh": refresh_cmd,
+        "portfolio": (portfolio_cmd, "Value, P&L and day change"),
+        "brief": (brief_cmd, "Latest AI brief"),
+        "news": (news_cmd, "News for a ticker or name, e.g. /news D05.SI"),
+        "refresh": (refresh_cmd, "Re-fetch prices"),
+        "help": (help_cmd, "List these commands"),
     }
-    for name, handler in commands.items():
+    for name, (handler, _) in commands.items():
         app.add_handler(CommandHandler(name, handler, filters=only_owner))
+    app.add_handler(CommandHandler("start", help_cmd, filters=only_owner))  # not in the menu
+    # Registered after the commands, so it only catches what they do not match
+    app.add_handler(MessageHandler(filters.COMMAND & only_owner, unknown_cmd))
+    app.bot_data["menu"] = [(name, text) for name, (_, text) in commands.items()]
     app.add_error_handler(_on_error)
     return app
+
+
+async def _set_menu(app: Application) -> None:
+    """Make Telegram show these commands when the owner types /."""
+    await app.bot.set_my_commands(app.bot_data["menu"])
 
 
 def run_bot() -> int:
