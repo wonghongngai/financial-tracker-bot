@@ -33,6 +33,19 @@ Copy `aliases.example.toml` to `aliases.toml` (gitignored) and set the names to 
 
 Sign in with `ant auth login` (ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart), or set `ANTHROPIC_API_KEY` in `.env` (see `.env.example`). `ANTHROPIC_MODEL` changes the model.
 
+## Telegram
+Create the bot with @BotFather (`/newbot`), then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_CHAT_ID` in `.env` (see `.env.example`). Only your chat gets answers.
+
+- `python -m tracker bot` runs the bot (long polling, Ctrl+C to stop). Commands: `/portfolio`, `/brief`, `/news <ticker or name>`, `/refresh`.
+- `python -m tracker morning` refreshes prices and news, writes today's brief (billed API call) and sends it. Once sent, running it again the same day does nothing.
+
+To find your chat ID, send any message to your bot, then run this with the bot stopped:
+
+```powershell
+$token = (Select-String -Path .env -Pattern '^TELEGRAM_BOT_TOKEN=').Line.Split('=', 2)[1]
+(Invoke-RestMethod "https://api.telegram.org/bot$token/getUpdates").result.message.chat.id
+```
+
 ## Test
 ```powershell
 python -m pytest -q

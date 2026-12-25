@@ -12,7 +12,9 @@ from .holdings import import_holdings, load_holdings
 from .portfolio import build_positions, totals
 from .prices import latest_closes, refresh
 from .ai.brief import generate
+from .bot import run_bot, send_brief, settings
 from .config import load_env
+from .jobs import morning as morning_job
 
 
 def import_csv(conn, path: str, replace: bool) -> int:
@@ -96,6 +98,17 @@ def brief(conn) -> int:
         return 1
     return 0
 
+
+def morning(conn) -> int:
+    load_env()
+    try:
+        settings()
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return morning_job(conn, send_brief)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and run one command; returns the exit code."""
     parser = argparse.ArgumentParser(prog="tracker")
@@ -109,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("show", help="show positions and totals")
     sub.add_parser("news", help="fetch and show news").add_argument("ticker", nargs="?")
     sub.add_parser("brief", help="write and print today's AI brief")
+    sub.add_parser("bot", help="run the Telegram bot (long polling)")
+    sub.add_parser("morning", help="refresh, write and send today's brief once")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
@@ -122,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         return news(conn, args.ticker)
     if args.command == "brief":
         return brief(conn)
+    if args.command == "morning":
+        return morning(conn)
+    if args.command == "bot":
+        return run_bot()
     return show(conn)
 
 

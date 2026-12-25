@@ -2,6 +2,7 @@ anthropic  # Claude API (AI brief)
 feedparser  # RSS feeds (news)
 pandas  # dashboard charts
 pydantic  # validates the AI's reply
+python-telegram-bot>=21  # Telegram bot and brief delivery
 pytest  # tests
 requests  # HTTP (Finnhub spike)
 streamlit  # dashboard
