@@ -4,7 +4,7 @@ from datetime import datetime
 
 from telegram import Chat, Message, Update
 
-from tracker.bot import build_app, news_text, split, to_html
+from tracker.bot import build_app, colour_signed, news_text, split, to_html
 from tracker.db import connect, init_db
 from tracker.holdings import Holding, upsert_holdings
 
@@ -12,13 +12,17 @@ from tracker.holdings import Holding, upsert_holdings
 def test_to_html_converts_brief_markdown():
     md = "**DBS** Bank (+1.2%)\nWhat happened: Dividend up [1](https://x.test/a?b=1&c=2)\n_Not advice._"
     out = to_html(md)
-    assert "<b>DBS</b> Bank (+1.2%)" in out
+    assert "<b>DBS</b> Bank (🟢+1.2%)" in out
     assert '<a href="https://x.test/a?b=1&amp;c=2">1</a>' in out
     assert "<i>Not advice.</i>" in out
 
 
 def test_to_html_escapes_text():
     assert to_html("Q&A <script>") == "Q&amp;A &lt;script&gt;"
+
+
+def test_colour_signed_marks_gains_and_losses_only():
+    assert colour_signed("day +170 and -1.2%, on 2026-12-25") == "day 🟢+170 and 🔴-1.2%, on 2026-12-25"
 
 
 def test_short_text_is_one_chunk():

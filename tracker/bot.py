@@ -34,12 +34,33 @@ def settings() -> tuple[str, int]:
     return token, int(owner)
 
 
+STANCE = {"positive": "🟢", "negative": "🔴", "neutral": "⚪"}
+LABELS = ("What happened", "Why it matters", "My view", "Would change if")
+
+
 def to_html(md: str) -> str:
     """Convert the Markdown that render() makes into Telegram HTML."""
-    text = html.escape(md)
+    text = html.escape(md)  # escapes quotes too, so a URL is safe inside href
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"\[(\d+)\]\((\S+)\)", r'<a href="\2">\1</a>', text)
-    return re.sub(r"^_(.+)_$", r"<i>\1</i>", text, flags=re.M)
+    text = re.sub(r"^_(.+)_$", r"<i>\1</i>", text, flags=re.M)
+    text = re.sub(rf"^({'|'.join(LABELS)}):", r"<b>\1</b>:", text, flags=re.M)
+    text = re.sub(
+        r"^<b>My view</b>: (positive|negative|neutral)",
+        lambda m: f"{STANCE[m[1]]} <b>My view</b>: {m[1]}",
+        text,
+        flags=re.M,
+    )
+    return colour_signed(text)
+
+
+def colour_signed(text: str) -> str:
+    """Put 🟢 before a positive number and 🔴 before a negative one: Telegram cannot colour text.
+
+    Requires the sign to start a word, so dates like 2026-12-25 are left alone.
+    """
+    text = re.sub(r"(?<![\w.])\+(\d)", r"🟢+\1", text)
+    return re.sub(r"(?<![\w.])-(\d)", r"🔴-\1", text)
 
 
 def split(text: str, limit: int = LIMIT) -> list[str]:
@@ -125,7 +146,8 @@ async def _send(update: Update, text: str, parse_mode: str | None = None) -> Non
 
 
 async def portfolio_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _send(update, await asyncio.to_thread(_db, portfolio_text))
+    text = await asyncio.to_thread(_db, portfolio_text)  # shortcut: a <pre> block split across messages would break; holdings fit in one
+    await _send(update, f"<pre>{colour_signed(html.escape(text))}</pre>", ParseMode.HTML)
 
 
 async def brief_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
