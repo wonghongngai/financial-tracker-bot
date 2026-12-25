@@ -4,12 +4,15 @@ import argparse
 import logging
 import sys
 from pathlib import Path
+import anthropic
 
 from .db import connect, init_db
 from .news.pipeline import recent, update
 from .holdings import import_holdings, load_holdings
 from .portfolio import build_positions, totals
 from .prices import latest_closes, refresh
+from .ai.brief import generate
+from .config import load_env
 
 
 def import_csv(conn, path: str, replace: bool) -> int:
@@ -84,6 +87,15 @@ def news(conn, ticker: str | None) -> int:
     return 1 if failed else 0
 
 
+def brief(conn) -> int:
+    load_env()
+    try:
+        print(generate(conn))
+    except (anthropic.AnthropicError, RuntimeError) as e:
+        print(f"Brief failed: {e}", file=sys.stderr)
+        return 1
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and run one command; returns the exit code."""
     parser = argparse.ArgumentParser(prog="tracker")
@@ -96,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("prices", help="fetch latest prices and FX")
     sub.add_parser("show", help="show positions and totals")
     sub.add_parser("news", help="fetch and show news").add_argument("ticker", nargs="?")
+    sub.add_parser("brief", help="write and print today's AI brief")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
@@ -107,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
         return update_prices(conn)
     if args.command == "news":
         return news(conn, args.ticker)
+    if args.command == "brief":
+        return brief(conn)
     return show(conn)
 
 

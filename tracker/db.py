@@ -34,6 +34,24 @@ CREATE TABLE IF NOT EXISTS news (
     summary      TEXT NOT NULL,
     fetched_at   TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS briefs (
+    id         INTEGER PRIMARY KEY,
+    date       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    content_md TEXT NOT NULL,
+    sent_ok    INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS views (
+    id              INTEGER PRIMARY KEY,
+    date            TEXT NOT NULL,
+    ticker          TEXT NOT NULL,
+    stance          TEXT NOT NULL,
+    confidence      TEXT NOT NULL,
+    reasoning       TEXT NOT NULL,
+    would_change_if TEXT NOT NULL,
+    source_urls     TEXT NOT NULL,
+    UNIQUE (date, ticker)
+);
 """
 
 

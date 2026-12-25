@@ -69,7 +69,7 @@ def recent(
     conn, ticker: str, sector: str, days: int = 7, limit: int = 10
 ) -> list[dict]:
     """Newest stored articles for a holding: company stories first, then sector stories."""
-    query = """SELECT title, url, source, published_at,
+    query = """SELECT title, url, source, published_at, summary,
                       instr(',' || tickers || ',', ',' || :ticker || ',') > 0 AS company
                FROM news
                WHERE published_at >= :since
