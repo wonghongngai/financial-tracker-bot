@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pyarrow as pa
 from streamlit.testing.v1 import AppTest
 
 from tracker import db
@@ -51,3 +52,17 @@ def test_dashboard_empty_then_filled(monkeypatch, tmp_path):
     assert "Value S\\$5  \nDay S\\$1" in shown
     assert app.selectbox[0].options == ["Tue 22 Dec 2026, 08:45 SGT"]
     assert [t.label for t in app.tabs] == ["Overview", "News", "AI"]
+
+    save_prices(conn, [("O39.SI", "2026-12-23", 10.0)])
+    app.run()
+    assert not app.exception
+    pnl, sectors = (
+        pa.ipc.open_stream(c.proto.datasets[0].data.data).read_pandas()
+        for c in app.get("vega_lite_chart")
+    )
+    # DBS gains (green), OCBC loses (red), stocks without a price are left out
+    assert dict(zip(pnl["Ticker"], pnl["colour"])) == {
+        "D05.SI": "#0aac23",
+        "O39.SI": "#dc3c3d",
+    }
+    assert list(sectors["Sector"]) == ["Singapore banks 100%"]

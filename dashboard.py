@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -194,6 +195,52 @@ def briefs_section(conn) -> None:
         st.markdown(plain(briefs[i]["content_md"]).replace("\n", "  \n"))
 
 
+def pnl_chart(positions) -> alt.Chart:
+    """Bars left (loss) or right (gain) of zero, best stock at the top."""
+    rows = [
+        {
+            "Ticker": p.ticker,
+            "P&L SGD": p.pnl_sgd,
+            "colour": "#dc3c3d" if p.pnl_sgd < 0 else "#0aac23",
+        }
+        for p in positions
+        if p.pnl_sgd is not None
+    ]
+    return (
+        alt.Chart(pd.DataFrame(rows, columns=["Ticker", "P&L SGD", "colour"]))
+        .mark_bar(size=18, cornerRadiusEnd=4)
+        .encode(
+            x=alt.X("P&L SGD:Q", title="P&L (SGD)"),
+            y=alt.Y("Ticker:N", sort="-x", title=None),
+            color=alt.Color("colour:N", scale=None),
+            tooltip=["Ticker:N", alt.Tooltip("P&L SGD:Q", format="+,.2f")],
+        )
+        .properties(height=300)
+    )
+
+
+def sector_chart(positions) -> alt.Chart:
+    """Donut of portfolio weight by sector, with each share written in the legend."""
+    rows = [
+        {"Sector": f"{sector or 'No sector'} {share:.0%}", "Weight": share}
+        for sector, share in weights(positions, "sector").items()
+    ]
+    return (
+        alt.Chart(pd.DataFrame(rows, columns=["Sector", "Weight"]))
+        .mark_arc(innerRadius=50, padAngle=0.02, cornerRadius=3)
+        .encode(
+            theta="Weight:Q",
+            # shortcut: 6 theme colours, add more to config.toml past 6 sectors
+            color=alt.Color(
+                "Sector:N",
+                legend=alt.Legend(title=None, orient="bottom", columns=2, labelLimit=0),
+            ),
+            tooltip=["Sector:N"],
+        )
+        .properties(height=300)
+    )
+
+
 def overview_section(conn, holdings, positions, total, closes) -> None:
     """Positions table, allocation charts and the per-broker table."""
     st.subheader(f"Positions ({len(positions)})")
@@ -234,12 +281,10 @@ def overview_section(conn, holdings, positions, total, closes) -> None:
     )
 
     left, right = st.columns(2)
-    for column, key, title in (
-        (left, "ticker", "By stock"),
-        (right, "sector", "By sector"),
-    ):
-        column.subheader(title)
-        column.bar_chart(pd.Series(weights(positions, key), name="Weight %") * 100)
+    left.subheader("P&L by stock")
+    left.altair_chart(pnl_chart(positions))
+    right.subheader("By sector")
+    right.altair_chart(sector_chart(positions))
 
     st.subheader("By broker")
     brokers = []
