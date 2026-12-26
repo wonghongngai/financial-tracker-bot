@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace
+from typing import Any, cast
 
 from telegram import Chat, Message, Update
 from telegram.ext import CommandHandler
@@ -67,7 +68,7 @@ def test_menu_lists_every_command_and_is_sent_to_telegram():
         sent.append(menu)
 
     fake = SimpleNamespace(bot=SimpleNamespace(set_my_commands=set_my_commands), bot_data=app.bot_data)
-    asyncio.run(_set_menu(fake))
+    asyncio.run(_set_menu(cast(Any, fake)))
     assert sent == [app.bot_data["menu"]]
 
 

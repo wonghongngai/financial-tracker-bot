@@ -3,3 +3,17 @@ address = "localhost"
 
 [browser]
 gatherUsageStats = false
+
+[theme.light]
+primaryColor = "#0f766e"
+backgroundColor = "#f8fafc"
+secondaryBackgroundColor = "#e8eef4"
+textColor = "#0f172a"
+chartCategoricalColors = ["#0f766e"]
+
+[theme.dark]
+primaryColor = "#2dd4bf"
+backgroundColor = "#0f172a"
+secondaryBackgroundColor = "#1e293b"
+textColor = "#e2e8f0"
+chartCategoricalColors = ["#2dd4bf"]

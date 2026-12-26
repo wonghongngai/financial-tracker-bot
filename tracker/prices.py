@@ -24,8 +24,8 @@ def fetch_one(symbol: str, attempts: int = 3, pause: float = 1.0) -> list[Row] |
             df = yf.Ticker(symbol).history(period="10d", auto_adjust=False)
             if not df.empty:
                 return [
-                    (symbol, d.strftime("%Y-%m-%d"), round(float(c), 4))
-                    for d, c in df["Close"].dropna().items()
+                    (symbol, str(d)[:10], round(c, 4))
+                    for d, c in df["Close"].dropna().astype(float).to_dict().items()
                 ]
             log.warning("%s: empty result (attempt %d)", symbol, i + 1)
         except Exception as e:
@@ -75,3 +75,11 @@ def latest_closes(conn) -> dict[str, tuple[float, float | None]]:
     ):
         seen.setdefault(r["ticker"], []).append(r["close"])
     return {t: (c[0], c[1] if len(c) > 1 else None) for t, c in seen.items()}
+
+
+def recent_closes(conn, days: int = 10) -> dict[str, list[float]]:
+    """For each stored symbol, return its last `days` closes, oldest first."""
+    seen: dict[str, list[float]] = {}
+    for r in conn.execute("SELECT ticker, close FROM prices ORDER BY ticker, date"):
+        seen.setdefault(r["ticker"], []).append(r["close"])
+    return {t: c[-days:] for t, c in seen.items()}

@@ -25,3 +25,29 @@ def test_dashboard_empty_then_filled(monkeypatch, tmp_path):
     assert not app.exception
     assert app.metric[0].value == "S$12,000.00"
     assert "AAPL" in app.warning[0].value
+
+    save_prices(conn, [("D05.SI", "2026-12-22", 41.0), ("O39.SI", "2026-12-21", 20.0)])
+    save_prices(conn, [("O39.SI", "2026-12-22", 19.0)])
+    app.run()
+    assert not app.exception
+    assert app.metric[0].delta == "+0.00 (+0.00%) today"
+    assert [m.value for m in app.metric[2:4]] == ["D05.SI", "O39.SI"]
+
+    with conn:
+        conn.execute(
+            "INSERT INTO views (date, ticker, stance, confidence, reasoning, would_change_if, source_urls) "
+            """VALUES ('2026-12-22', 'D05.SI', 'positive', 'medium', 'Pays S$1', 'Cuts', '["https://x.test"]')"""
+        )
+        conn.execute(
+            "INSERT INTO briefs (date, created_at, content_md) "
+            "VALUES ('2026-12-22', '2026-12-22T00:45:00+00:00', 'Value S$5\nDay S$1')"
+        )
+    app.run()
+    assert not app.exception
+    shown = [m.value for m in app.markdown]
+    assert any(":green-badge[positive · medium]" in m for m in shown)
+    # measured from the 21 Dec close (40), not the view's own day (41)
+    assert any("Price since 2026-12-22: :green[+2.50%]" in m for m in shown)
+    assert "Value S\\$5  \nDay S\\$1" in shown
+    assert app.selectbox[0].options == ["Tue 22 Dec 2026, 08:45 SGT"]
+    assert [t.label for t in app.tabs] == ["Overview", "News", "AI"]

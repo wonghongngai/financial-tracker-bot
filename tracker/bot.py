@@ -12,7 +12,13 @@ from datetime import UTC, datetime
 from telegram import Bot, LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import InvalidToken
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
 
 from .config import TZ, load_env
 from .db import connect, init_db
@@ -161,6 +167,9 @@ async def unknown_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def _send(update: Update, text: str, parse_mode: str | None = None) -> None:
+    assert (
+        update.effective_message
+    )  # the owner filter only passes updates with a message
     for chunk in split(text):
         await update.effective_message.reply_text(
             chunk, parse_mode=parse_mode, link_preview_options=NO_PREVIEW
@@ -168,8 +177,12 @@ async def _send(update: Update, text: str, parse_mode: str | None = None) -> Non
 
 
 async def portfolio_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = await asyncio.to_thread(_db, portfolio_text)  # shortcut: a <pre> block split across messages would break; holdings fit in one
-    await _send(update, f"<pre>{colour_signed(html.escape(text))}</pre>", ParseMode.HTML)
+    text = await asyncio.to_thread(
+        _db, portfolio_text
+    )  # shortcut: a <pre> block split across messages would break; holdings fit in one
+    await _send(
+        update, f"<pre>{colour_signed(html.escape(text))}</pre>", ParseMode.HTML
+    )
 
 
 async def brief_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -178,12 +191,13 @@ async def brief_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def news_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = await asyncio.to_thread(_db, news_text, " ".join(context.args))
+    text = await asyncio.to_thread(_db, news_text, " ".join(context.args or []))
     await _send(update, text, ParseMode.HTML)
 
 
 async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     # Price fetches can take several seconds, so show progress and then replace it with the result.
+    assert update.effective_message
     progress = await update.effective_message.reply_text("Fetching prices…")
     await progress.edit_text(await asyncio.to_thread(_db, refresh_text))
 
@@ -215,7 +229,9 @@ def build_app(token: str, owner: int) -> Application:
     }
     for name, (handler, _) in commands.items():
         app.add_handler(CommandHandler(name, handler, filters=only_owner))
-    app.add_handler(CommandHandler("start", help_cmd, filters=only_owner))  # not in the menu
+    app.add_handler(
+        CommandHandler("start", help_cmd, filters=only_owner)
+    )  # not in the menu
     # Registered after the commands, so it only catches what they do not match
     app.add_handler(MessageHandler(filters.COMMAND & only_owner, unknown_cmd))
     app.bot_data["menu"] = [(name, text) for name, (_, text) in commands.items()]
@@ -260,12 +276,14 @@ async def _send_all(token: str, owner: int, md: str) -> None:
             await bot.send_message(
                 owner, chunk, parse_mode=ParseMode.HTML, link_preview_options=NO_PREVIEW
             )
-            
-            
+
+
 def send_brief(md: str) -> None:
     """Send Markdown to the owner from outside the bot (the morning job). Blocks until sent."""
     token, owner = settings()
-    try: 
+    try:
         asyncio.run(_send_all(token, owner, md))
     except InvalidToken:
-        raise RuntimeError("Telegram rejected TELEGRAM_BOT_TOKEN. Check .env.") from None
+        raise RuntimeError(
+            "Telegram rejected TELEGRAM_BOT_TOKEN. Check .env."
+        ) from None

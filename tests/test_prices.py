@@ -27,3 +27,12 @@ def test_save_prices_is_idempotent():
     prices.save_prices(conn, [("D05.SI", "2026-12-19", 35.0)])
     prices.save_prices(conn, [("D05.SI", "2026-12-19", 36.0)])
     assert tuple(conn.execute("SELECT COUNT(*), MAX(close) FROM prices").fetchone()) == (1, 36.0)
+
+
+def test_recent_closes_keeps_the_newest_oldest_first():
+    """The trend line gets the last N closes in date order, whatever order they were saved in."""
+    conn = connect(":memory:")
+    init_db(conn)
+    days = [("D05.SI", f"2026-12-{d}", float(d)) for d in (19, 17, 18)]
+    prices.save_prices(conn, days)
+    assert prices.recent_closes(conn, 2) == {"D05.SI": [18.0, 19.0]}

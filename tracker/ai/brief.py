@@ -180,6 +180,14 @@ def save(conn, date: str, content: str, views: Grounded) -> None:
         )
 
 
+def view_history(conn) -> list:
+    """Every stored view, newest first. `base_close` is the last close before the view's date."""
+    return conn.execute("""SELECT v.*, (SELECT close FROM prices p
+                        WHERE p.ticker = v.ticker AND p.date < v.date
+                        ORDER BY p.date DESC LIMIT 1) AS base_close
+           FROM views v ORDER BY v.date DESC, v.ticker""").fetchall()
+
+
 def generate(conn, client: anthropic.Anthropic | None = None) -> str:
     """Make today's brief from stored prices and news, save it and return the Markdown."""
     holdings = load_holdings(conn)
