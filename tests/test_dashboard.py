@@ -5,7 +5,7 @@ from pathlib import Path
 import pyarrow as pa
 from streamlit.testing.v1 import AppTest
 
-from tracker import db
+from tracker import db, prices
 from tracker.holdings import import_holdings
 from tracker.prices import save_prices
 
@@ -66,3 +66,19 @@ def test_dashboard_empty_then_filled(monkeypatch, tmp_path):
         "O39.SI": "#dc3c3d",
     }
     assert list(sectors["Sector"]) == ["Singapore banks 100%"]
+
+
+def test_import_also_fetches_prices(monkeypatch, tmp_path):
+    """A newly imported stock gets a value straight away, without pressing Refresh prices."""
+    real_connect = db.connect
+    monkeypatch.setattr(db, "connect", lambda: real_connect(tmp_path / "t.db"))
+    monkeypatch.setattr(
+        prices, "fetch_one", lambda s: [(s, "2026-12-24", 7.0)] if s == "U11.SI" else None
+    )
+    app = AppTest.from_file(str(ROOT / "dashboard.py"), default_timeout=30).run()
+    csv = b"ticker,name,shares,avg_cost,broker\nU11.SI,UOB,100,6.543,Webull\nBAD.SI,Bad,1,1,Webull\n"
+    app.file_uploader[0].upload("h.csv", csv, "text/csv").run()
+    next(b for b in app.button if b.label == "Import").click().run()
+    assert not app.exception
+    assert app.metric[0].value == "S$700.00"
+    assert "BAD.SI" in app.sidebar.warning[0].value

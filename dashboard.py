@@ -35,7 +35,8 @@ def metric_cards(positions, total, closes) -> None:
     moves = {t: m for t, m in moves.items() if m is not None}
     ranked = sorted(moves, key=lambda t: moves[t])
 
-    a, b, c, d = st.columns(4)
+    a, b = st.columns(2)
+    c, d = st.columns(2)
     a.metric(
         "Total value",
         money(value),
@@ -84,7 +85,11 @@ def sidebar(conn) -> None:
                 st.error("Nothing imported.")
                 st.code("\n".join(errors))
             else:
+                with st.spinner("Fetching prices..."):
+                    failed = refresh(conn)
                 st.success(f"Imported {count} holdings.")
+                if failed:
+                    st.warning(f"No price for: {', '.join(failed)}")
 
 
 def news_section(conn, positions) -> None:
@@ -265,6 +270,7 @@ def overview_section(conn, holdings, positions, total, closes) -> None:
         for p in positions
     ]
     two_dp = st.column_config.NumberColumn(format="%.2f")
+    three_dp = st.column_config.NumberColumn(format="%.3f")
     signed = st.column_config.NumberColumn(format="%+.2f")
     gains = ["P&L SGD", "P&L %", "Day SGD"]
     st.dataframe(
@@ -272,7 +278,8 @@ def overview_section(conn, holdings, positions, total, closes) -> None:
         hide_index=True,
         column_config={
             **{k: signed for k in gains},
-            **{k: two_dp for k in ("Value SGD", "Shares", "Avg cost", "Price")},
+            **{k: two_dp for k in ("Value SGD", "Shares")},
+            **{k: three_dp for k in ("Avg cost", "Price")},
             "Weight %": st.column_config.ProgressColumn(
                 format="%.1f%%", min_value=0, max_value=100
             ),
